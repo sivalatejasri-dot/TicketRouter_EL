@@ -19,6 +19,7 @@ jobs:
   backend-ci:
     name: Backend validation
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +35,32 @@ jobs:
           pip install -r requirements-serve.txt
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install "pytest>=8.0" "httpx>=0.27"
+
+      - name: Download production model
+        run: |
+          mkdir -p release models
+          curl -fL \
+            "https://github.com/DUDDUKURI-DUSHYANTH/TicketRouter_EL_Dushyanth/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
+            -o release/ticketrouter-model-v1.zip
+
+          unzip -o release/ticketrouter-model-v1.zip -d release/extracted
+
+          MODEL_CONFIG=$(find release/extracted -name config.json -print -quit)
+
+          if [ -z "$MODEL_CONFIG" ]; then
+            echo "ERROR: config.json not found in model ZIP"
+            exit 1
+          fi
+
+          MODEL_DIR=$(dirname "$MODEL_CONFIG")
+          cp -a "$MODEL_DIR"/. models/
+
+          test -f models/config.json
+          test -f models/model.pt
+          test -f models/featurizer.json
+
+          echo "Model files downloaded successfully."
+          ls -lh models/
 
       - name: Compile backend and model code
         run: python -m compileall -q app src
@@ -52,9 +79,11 @@ jobs:
   frontend-ci:
     name: Frontend validation
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: frontend
+
     steps:
       - uses: actions/checkout@v4
 
@@ -73,32 +102,39 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-  
   docker-build-push:
     name: Build and publish Docker image
     runs-on: ubuntu-latest
+
     needs:
       - backend-ci
       - frontend-ci
+
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download production model release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download production model
         run: |
-          gh release download model-v1.0.0 \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "ticketrouter-model-v1.zip" \
-            --dir release
+          mkdir -p release models
 
-      - name: Extract production model
-        run: |
-          mkdir -p models
-          unzip -o release/ticketrouter-model-v1.zip -d models
+          curl -fL \
+            "https://github.com/DUDDUKURI-DUSHYANTH/TicketRouter_EL_Dushyanth/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
+            -o release/ticketrouter-model-v1.zip
+
+          unzip -o release/ticketrouter-model-v1.zip -d release/extracted
+
+          MODEL_CONFIG=$(find release/extracted -name config.json -print -quit)
+
+          if [ -z "$MODEL_CONFIG" ]; then
+            echo "ERROR: config.json not found in model ZIP"
+            exit 1
+          fi
+
+          MODEL_DIR=$(dirname "$MODEL_CONFIG")
+          cp -a "$MODEL_DIR"/. models/
 
           test -f models/config.json
           test -f models/model.pt
@@ -122,4 +158,3 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:latest
             ghcr.io/${{ github.repository }}:${{ github.sha }}
-
