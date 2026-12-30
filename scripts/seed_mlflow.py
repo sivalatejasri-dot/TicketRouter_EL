@@ -1,5 +1,4 @@
 import json
-import shutil
 import sqlite3
 from pathlib import Path
 
@@ -9,7 +8,6 @@ import yaml
 
 
 DB_PATH = Path("/mlflow/data/mlflow.db")
-BACKUP_3X = Path("/mlflow/data/mlflow_3x_source.db")
 METRICS_DIR = Path("/mlflow/metrics")
 PARAMS_PATH = Path("/mlflow/params.yaml")
 EXPERIMENT_NAME = "ticket-router"
@@ -31,7 +29,7 @@ def export_sqlite_runs(src_db: Path):
             eid = exp["experiment_id"]
             rows = conn.execute(
                 """
-                SELECT run_uuid, name, status, start_time, end_time, lifecycle_stage
+                SELECT run_uuid, name, status, start_time
                 FROM runs
                 WHERE experiment_id = ? AND lifecycle_stage = 'active'
                 ORDER BY start_time ASC
@@ -122,21 +120,13 @@ def import_runs_to_222(runs_by_exp):
                 status = "FINISHED"
             client.set_terminated(rid, status=status)
             total += 1
-    print(f"Migrated {total} run(s) into MLflow 2.22.0 database.")
+    print(f"Imported {total} run(s) into fresh MLflow 2.22.0 database.")
     return total
 
 
 def seed_from_repo_metrics():
     mlflow.set_tracking_uri(f"sqlite:///{DB_PATH}")
     exp = mlflow.set_experiment(EXPERIMENT_NAME)
-
-    existing = mlflow.search_runs(
-        experiment_ids=[exp.experiment_id],
-        max_results=1,
-    )
-    if not existing.empty:
-        print(f"Experiment '{EXPERIMENT_NAME}' already has runs; skipping repo seed.")
-        return
 
     params = {}
     if PARAMS_PATH.exists():
@@ -192,28 +182,19 @@ def seed_from_repo_metrics():
 
 
 def main():
-    mlflow.set_tracking_uri(f"sqlite:///{DB_PATH}")
-    migrated = 0
-
+    runs_by_exp = {}
     if DB_PATH.exists():
         try:
-            exp = mlflow.set_experiment(EXPERIMENT_NAME)
-            existing = mlflow.search_runs(experiment_ids=[exp.experiment_id], max_results=1)
-            if not existing.empty:
-                print(f"Restored MLflow 2.22.0 DB already has runs in '{EXPERIMENT_NAME}'.")
-                return
+            runs_by_exp = export_sqlite_runs(DB_PATH)
+            found = sum(len(v) for v in runs_by_exp.values())
+            print(f"Extracted {found} run(s) from snapshot via sqlite3.")
         except Exception as exc:
-            print(f"Restored DB schema incompatible with MLflow 2.22.0 ({exc}). Migrating runs...")
-            shutil.move(str(DB_PATH), str(BACKUP_3X))
-            try:
-                runs_by_exp = export_sqlite_runs(BACKUP_3X)
-                migrated = import_runs_to_222(runs_by_exp)
-            except Exception as mig_exc:
-                print(f"Warning: could not migrate runs from 3.x DB ({mig_exc}).")
-            finally:
-                BACKUP_3X.unlink(missing_ok=True)
+            print(f"Could not read snapshot via sqlite3 ({exc}).")
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{DB_PATH}{suffix}").unlink(missing_ok=True)
 
-    if migrated == 0:
+    imported = import_runs_to_222(runs_by_exp) if runs_by_exp else 0
+    if imported == 0:
         seed_from_repo_metrics()
 
 
