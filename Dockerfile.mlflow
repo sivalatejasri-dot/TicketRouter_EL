@@ -1,0 +1,14 @@
+FROM python:3.11-slim
+
+WORKDIR /mlflow
+
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+
+RUN pip install --no-cache-dir "mlflow>=2.18,<4" \
+    && mkdir -p /mlflow/data /mlflow/artifacts
+
+COPY scripts/start_mlflow.sh /mlflow/start_mlflow.sh
+RUN chmod +x /mlflow/start_mlflow.sh
+
+CMD ["/mlflow/start_mlflow.sh"]
