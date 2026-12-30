@@ -6,13 +6,13 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV WEB_CONCURRENCY=1
 ENV MALLOC_ARENA_MAX=2
-ENV MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false
-ENV MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS=false
-ENV MLFLOW_DISABLE_TELEMETRY=true
 
-RUN pip install --no-cache-dir "mlflow>=3.0,<4" \
+RUN pip install --no-cache-dir "mlflow==2.22.0" "pyyaml>=6.0" \
     && mkdir -p /mlflow/data /mlflow/artifacts
 
+COPY metrics/ /mlflow/metrics/
+COPY params.yaml /mlflow/params.yaml
+COPY scripts/seed_mlflow.py /mlflow/seed_mlflow.py
 COPY scripts/start_mlflow.sh /mlflow/start_mlflow.sh
 RUN chmod +x /mlflow/start_mlflow.sh
 
