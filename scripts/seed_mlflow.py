@@ -1,17 +1,131 @@
 import json
+import sqlite3
 from pathlib import Path
 
 import mlflow
+from mlflow.tracking import MlflowClient
 import yaml
 
 
 DB_PATH = Path("/mlflow/data/mlflow.db")
+BACKUP_3X = Path("/tmp/mlflow_3x_source.db")
 METRICS_DIR = Path("/mlflow/metrics")
 PARAMS_PATH = Path("/mlflow/params.yaml")
 EXPERIMENT_NAME = "ticket-router"
 
 
-def seed_if_empty():
+def export_sqlite_runs(src_db: Path):
+    """Read experiments, runs, params, metrics, and tags directly via sqlite3."""
+    conn = sqlite3.connect(str(src_db))
+    conn.row_factory = sqlite3.Row
+    try:
+        exps = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT experiment_id, name FROM experiments WHERE lifecycle_stage = 'active'"
+            ).fetchall()
+        ]
+        runs_by_exp = {}
+        for exp in exps:
+            eid = exp["experiment_id"]
+            rows = conn.execute(
+                """
+                SELECT run_uuid, name, status, start_time, end_time, lifecycle_stage
+                FROM runs
+                WHERE experiment_id = ? AND lifecycle_stage = 'active'
+                ORDER BY start_time ASC
+                """,
+                (eid,),
+            ).fetchall()
+            items = []
+            for r in rows:
+                rid = r["run_uuid"]
+                params = {
+                    p["key"]: p["value"]
+                    for p in conn.execute(
+                        "SELECT key, value FROM params WHERE run_uuid = ?", (rid,)
+                    ).fetchall()
+                }
+                tags = {
+                    t["key"]: t["value"]
+                    for t in conn.execute(
+                        "SELECT key, value FROM tags WHERE run_uuid = ?", (rid,)
+                    ).fetchall()
+                }
+                metrics = [
+                    dict(m)
+                    for m in conn.execute(
+                        """
+                        SELECT key, value, timestamp, step
+                        FROM metrics
+                        WHERE run_uuid = ?
+                        ORDER BY step ASC, timestamp ASC
+                        """,
+                        (rid,),
+                    ).fetchall()
+                ]
+                items.append({
+                    "name": r["name"],
+                    "status": r["status"],
+                    "start_time": r["start_time"],
+                    "params": params,
+                    "tags": tags,
+                    "metrics": metrics,
+                })
+            runs_by_exp[exp["name"]] = items
+        return runs_by_exp
+    finally:
+        conn.close()
+
+
+def import_runs_to_222(runs_by_exp):
+    mlflow.set_tracking_uri(f"sqlite:///{DB_PATH}")
+    client = MlflowClient()
+    total = 0
+    for exp_name, runs in runs_by_exp.items():
+        if not runs:
+            continue
+        exp = client.get_experiment_by_name(exp_name)
+        exp_id = exp.experiment_id if exp else client.create_experiment(exp_name)
+        for item in runs:
+            tags = {
+                k: v
+                for k, v in item["tags"].items()
+                if v is not None
+            }
+            run = client.create_run(
+                experiment_id=exp_id,
+                start_time=item.get("start_time"),
+                tags=tags,
+                run_name=item.get("name"),
+            )
+            rid = run.info.run_id
+            for k, v in item["params"].items():
+                try:
+                    client.log_param(rid, k, str(v))
+                except Exception:
+                    pass
+            for m in item["metrics"]:
+                try:
+                    client.log_metric(
+                        rid,
+                        m["key"],
+                        float(m["value"]),
+                        timestamp=int(m["timestamp"]),
+                        step=int(m["step"]),
+                    )
+                except Exception:
+                    pass
+            status = item.get("status") or "FINISHED"
+            if status not in ("FINISHED", "FAILED", "KILLED"):
+                status = "FINISHED"
+            client.set_terminated(rid, status=status)
+            total += 1
+    print(f"Migrated {total} run(s) into MLflow 2.22.0 database.")
+    return total
+
+
+def seed_from_repo_metrics():
     mlflow.set_tracking_uri(f"sqlite:///{DB_PATH}")
     exp = mlflow.set_experiment(EXPERIMENT_NAME)
 
@@ -20,7 +134,7 @@ def seed_if_empty():
         max_results=1,
     )
     if not existing.empty:
-        print(f"Experiment '{EXPERIMENT_NAME}' already has runs; skipping seed.")
+        print(f"Experiment '{EXPERIMENT_NAME}' already has runs; skipping repo seed.")
         return
 
     params = {}
@@ -76,5 +190,31 @@ def seed_if_empty():
         print(f"Seeded run: {run_name}")
 
 
+def main():
+    mlflow.set_tracking_uri(f"sqlite:///{DB_PATH}")
+    migrated = 0
+
+    if DB_PATH.exists():
+        try:
+            exp = mlflow.set_experiment(EXPERIMENT_NAME)
+            existing = mlflow.search_runs(experiment_ids=[exp.experiment_id], max_results=1)
+            if not existing.empty:
+                print(f"Restored MLflow 2.22.0 DB already has runs in '{EXPERIMENT_NAME}'.")
+                return
+        except Exception as exc:
+            print(f"Restored DB schema incompatible with MLflow 2.22.0 ({exc}). Migrating runs...")
+            DB_PATH.replace(BACKUP_3X)
+            try:
+                runs_by_exp = export_sqlite_runs(BACKUP_3X)
+                migrated = import_runs_to_222(runs_by_exp)
+            except Exception as mig_exc:
+                print(f"Warning: could not migrate runs from 3.x DB ({mig_exc}).")
+            finally:
+                BACKUP_3X.unlink(missing_ok=True)
+
+    if migrated == 0:
+        seed_from_repo_metrics()
+
+
 if __name__ == "__main__":
-    seed_if_empty()
+    main()
