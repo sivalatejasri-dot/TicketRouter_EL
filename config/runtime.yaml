@@ -3,7 +3,7 @@ project:
   root: /content/ticketrouter
 
 github:
-  repository: https://github.com/scott2srikanth1/ticketrouter
+  repository: https://github.com/sivalatejasri-dot/TicketRouter_EL
   branch: main
 
 services:
