@@ -53,22 +53,23 @@ PY
   BACKEND_URI="sqlite:///${DB_PATH}"
 fi
 
-echo "Starting MLflow on 0.0.0.0:${PORT} with backend store ${BACKEND_URI}"
-if mlflow server --help 2>&1 | grep -q -- "--allowed-hosts"; then
-  exec mlflow server \
-    --backend-store-uri "${BACKEND_URI}" \
-    --artifacts-destination "${ARTIFACTS_DIR}" \
-    --serve-artifacts \
-    --default-artifact-root "mlflow-artifacts:/" \
-    --host 0.0.0.0 \
-    --port "${PORT}" \
-    --allowed-hosts "*"
-else
-  exec mlflow server \
-    --backend-store-uri "${BACKEND_URI}" \
-    --artifacts-destination "${ARTIFACTS_DIR}" \
-    --serve-artifacts \
-    --default-artifact-root "mlflow-artifacts:/" \
-    --host 0.0.0.0 \
-    --port "${PORT}"
+HELP_OUT="$(mlflow server --help 2>&1 || true)"
+
+set -- mlflow server \
+  --backend-store-uri "${BACKEND_URI}" \
+  --artifacts-destination "${ARTIFACTS_DIR}" \
+  --serve-artifacts \
+  --default-artifact-root "mlflow-artifacts:/" \
+  --host 0.0.0.0 \
+  --port "${PORT}"
+
+if printf '%s' "${HELP_OUT}" | grep -q -- "--workers"; then
+  set -- "$@" --workers 1
 fi
+
+if printf '%s' "${HELP_OUT}" | grep -q -- "--allowed-hosts"; then
+  set -- "$@" --allowed-hosts "*"
+fi
+
+echo "Starting MLflow on 0.0.0.0:${PORT} (1 worker) with backend store ${BACKEND_URI}"
+exec "$@"
