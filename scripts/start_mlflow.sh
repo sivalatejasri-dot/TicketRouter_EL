@@ -49,7 +49,7 @@ shutil.rmtree(extract_dir, ignore_errors=True)
 PY
   fi
 
-  if [ ! -f "${DB_PATH}" ] && [ -f /mlflow/seed_mlflow.py ]; then
+  if [ -f /mlflow/seed_mlflow.py ]; then
     python /mlflow/seed_mlflow.py
   fi
 
