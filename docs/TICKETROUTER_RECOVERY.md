@@ -6,7 +6,7 @@ retraining or redeploying the production model unnecessarily.
 
 ## Services and locations
 
-- GitHub: https://github.com/scott2srikanth1/ticketrouter
+- GitHub: https://github.com/sivalatejasri-dot/TicketRouter_EL
 - Branch: main
 - Backend: https://ticketrouter-api.onrender.com
 - Frontend: https://ticketrouter-frontend.onrender.com
