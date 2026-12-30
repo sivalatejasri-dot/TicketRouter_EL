@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import yaml
 
 
 DB_PATH = Path("/mlflow/data/mlflow.db")
-BACKUP_3X = Path("/tmp/mlflow_3x_source.db")
+BACKUP_3X = Path("/mlflow/data/mlflow_3x_source.db")
 METRICS_DIR = Path("/mlflow/metrics")
 PARAMS_PATH = Path("/mlflow/params.yaml")
 EXPERIMENT_NAME = "ticket-router"
@@ -203,7 +204,7 @@ def main():
                 return
         except Exception as exc:
             print(f"Restored DB schema incompatible with MLflow 2.22.0 ({exc}). Migrating runs...")
-            DB_PATH.replace(BACKUP_3X)
+            shutil.move(str(DB_PATH), str(BACKUP_3X))
             try:
                 runs_by_exp = export_sqlite_runs(BACKUP_3X)
                 migrated = import_runs_to_222(runs_by_exp)
