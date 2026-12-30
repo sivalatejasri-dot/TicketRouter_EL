@@ -24,7 +24,7 @@ extract_dir = Path("/tmp/mlflow_extract")
 try:
     urllib.request.urlretrieve(url, tmp_zip)
 except Exception as exc:
-    print(f"Warning: could not download MLflow snapshot ({exc}). Starting with empty database.")
+    print(f"No remote snapshot found ({exc}); seeding from repository metrics.")
     raise SystemExit(0)
 
 if extract_dir.exists():
@@ -39,8 +39,6 @@ db_matches = list(extract_dir.rglob("mlflow.db"))
 if db_matches:
     shutil.copy2(db_matches[0], "/mlflow/data/mlflow.db")
     print("Restored mlflow.db")
-else:
-    print("Warning: mlflow.db not found in snapshot zip.")
 
 art_dir = extract_dir / "artifacts"
 if art_dir.is_dir():
@@ -50,10 +48,15 @@ if art_dir.is_dir():
 shutil.rmtree(extract_dir, ignore_errors=True)
 PY
   fi
+
+  if [ -f /mlflow/seed_mlflow.py ]; then
+    python /mlflow/seed_mlflow.py
+  fi
+
   BACKEND_URI="sqlite:///${DB_PATH}"
 fi
 
-echo "Starting MLflow on 0.0.0.0:${PORT} (1 worker, job execution disabled) with backend store ${BACKEND_URI}"
+echo "Starting MLflow 2.22.0 on 0.0.0.0:${PORT} (1 worker) with backend store ${BACKEND_URI}"
 exec mlflow server \
   --backend-store-uri "${BACKEND_URI}" \
   --artifacts-destination "${ARTIFACTS_DIR}" \
@@ -61,5 +64,4 @@ exec mlflow server \
   --default-artifact-root "mlflow-artifacts:/" \
   --host 0.0.0.0 \
   --port "${PORT}" \
-  --workers 1 \
-  --allowed-hosts "*"
+  --workers 1
