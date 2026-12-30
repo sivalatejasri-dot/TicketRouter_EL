@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV WEB_CONCURRENCY=1
 ENV MALLOC_ARENA_MAX=2
 
-RUN pip install --no-cache-dir "mlflow==2.22.0" "pyyaml>=6.0" \
+RUN pip install --no-cache-dir "mlflow==2.22.0" "sqlalchemy>=2.0,<2.1" "pyyaml>=6.0" \
     && mkdir -p /mlflow/data /mlflow/artifacts
 
 COPY metrics/ /mlflow/metrics/
