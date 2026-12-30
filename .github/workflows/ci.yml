@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p release models
           curl -fL \
-            "https://github.com/DUDDUKURI-DUSHYANTH/TicketRouter_EL_Dushyanth/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
+            "https://github.com/sivalatejasri-dot/TicketRouter_EL/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
             -o release/ticketrouter-model-v1.zip
 
           unzip -o release/ticketrouter-model-v1.zip -d release/extracted
@@ -121,7 +121,7 @@ jobs:
           mkdir -p release models
 
           curl -fL \
-            "https://github.com/DUDDUKURI-DUSHYANTH/TicketRouter_EL_Dushyanth/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
+            "https://github.com/sivalatejasri-dot/TicketRouter_EL/releases/download/model-v1.0.0/ticketrouter-model-v1.zip" \
             -o release/ticketrouter-model-v1.zip
 
           unzip -o release/ticketrouter-model-v1.zip -d release/extracted
@@ -150,11 +150,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Set lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:latest
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+
